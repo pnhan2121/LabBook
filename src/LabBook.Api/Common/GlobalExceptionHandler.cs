@@ -1,35 +1,68 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace LabBook.Api.Common;
 
 /// <summary>
 /// Bắt exception ở MỘT chỗ duy nhất cho toàn bộ app, đổi thành response chuẩn ProblemDetails.
 /// Nhờ vậy Service chỉ việc "throw", Controller không cần try/catch ở từng endpoint.
+///
+/// Ghi response qua IProblemDetailsService (thay vì tự WriteAsJsonAsync) để lỗi nghiệp vụ có cùng
+/// định dạng với lỗi validation và lỗi 401/403/404 do framework sinh ra: đều có "type" và "traceId".
+/// traceId giúp tìm đúng dòng log của request bị lỗi khi người dùng báo lại.
 /// </summary>
-public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
+public class GlobalExceptionHandler(
+    IProblemDetailsService problemDetailsService,
+    ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
-        // Mọi lỗi nghiệp vụ đều kế thừa AppException nên chỉ cần một nhánh xử lý,
-        // thêm loại lỗi mới không phải sửa file này.
-        if (exception is AppException appException)
+        var problem = exception switch
         {
-            var problem = new ProblemDetails
+            // Mọi lỗi nghiệp vụ đều kế thừa AppException nên chỉ cần một nhánh,
+            // thêm loại lỗi mới không phải sửa file này.
+            AppException app => new ProblemDetails
             {
-                Status = appException.StatusCode,
-                Title = appException.Title,
-                Detail = appException.Message
-            };
+                Status = app.StatusCode,
+                Title = app.Title,
+                Detail = app.Message
+            },
 
-            httpContext.Response.StatusCode = appException.StatusCode;
-            await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
-            return true; // đã xử lý xong
+            // Service đã kiểm tra trùng (tên phòng, email) trước khi ghi, nhưng hai request đồng thời
+            // vẫn có thể cùng lọt qua bước kiểm tra. Khi đó index unique trong DB chặn lại; đây là xung đột
+            // dữ liệu bình thường nên trả 409 thay vì để thành lỗi 500.
+            DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } =>
+                new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Duplicate value",
+                    Detail = "A record with the same unique value already exists."
+                },
+
+            _ => null
+        };
+
+        if (problem is null)
+        {
+            // Lỗi không lường trước: ghi log đầy đủ, nhưng KHÔNG trả chi tiết lỗi cho client
+            logger.LogError(exception, "Unhandled exception");
+            return false; // để middleware mặc định trả 500 dạng ProblemDetails
         }
 
-        // Lỗi không lường trước: ghi log đầy đủ, nhưng KHÔNG trả chi tiết lỗi cho client
-        logger.LogError(exception, "Unhandled exception");
-        return false; // để middleware mặc định trả 500 dạng ProblemDetails
+        if (exception is DbUpdateException)
+        {
+            logger.LogWarning(exception, "Unique constraint violation converted to 409");
+        }
+
+        httpContext.Response.StatusCode = problem.Status!.Value;
+        return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = problem,
+            Exception = exception
+        });
     }
 }
