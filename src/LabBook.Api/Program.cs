@@ -22,6 +22,11 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 // Scoped = mỗi HTTP request có 1 instance riêng (cùng vòng đời với DbContext)
 builder.Services.AddScoped<IRoomService, RoomService>();
+builder.Services.AddScoped<IBookingService, BookingService>();
+
+// Nguồn thời gian dùng chung. Đăng ký qua DI để test có thể thay bằng FakeTimeProvider.
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<CampusClock>();
 
 // Xử lý lỗi tập trung -> mọi lỗi trả về dạng ProblemDetails thống nhất
 builder.Services.AddProblemDetails();
