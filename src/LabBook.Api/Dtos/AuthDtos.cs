@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using LabBook.Api.Common;
 using LabBook.Api.Entities;
 
 namespace LabBook.Api.Dtos;
@@ -8,7 +9,7 @@ namespace LabBook.Api.Dtos;
 /// chặn từ đầu để người dùng không tưởng mật khẩu dài của mình an toàn hơn thực tế.
 /// </summary>
 public record RegisterRequest(
-    [Required, StringLength(100, MinimumLength = 2)] string FullName,
+    [Required, TrimmedStringLength(100, MinimumLength = 2)] string FullName,
     [Required, EmailAddress, StringLength(100)] string Email,
     [Required, StringLength(72, MinimumLength = 8)] string Password);
 

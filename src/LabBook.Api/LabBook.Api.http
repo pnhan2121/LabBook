@@ -58,11 +58,26 @@ Authorization: Bearer {{studentToken}}
 
 # ===================== Phòng =====================
 
-### Lấy danh sách phòng (public)
+### Lấy danh sách phòng (public, có phân trang: mặc định page=1, pageSize=20, tối đa 100)
 GET {{host}}/api/rooms
+
+### Lọc phòng: Lab, sức chứa từ 35, tòa Alpha (không phân biệt hoa thường)
+GET {{host}}/api/rooms?type=Lab&minCapacity=35&building=alpha
+
+### Trang 2, mỗi trang 2 phòng
+GET {{host}}/api/rooms?page=2&pageSize=2
+
+### Tham số sai (mong đợi 400)
+GET {{host}}/api/rooms?type=Foo&pageSize=500
 
 ### Lấy phòng theo id (public)
 GET {{host}}/api/rooms/1
+
+### Phòng không tồn tại (mong đợi 404 kèm detail và traceId)
+GET {{host}}/api/rooms/999
+
+### Lịch phòng trong ngày (public; bỏ ?date= thì lấy hôm nay)
+GET {{host}}/api/rooms/1/schedule?date={{day}}
 
 ### Tạo phòng mới (Admin)
 POST {{host}}/api/rooms
@@ -178,8 +193,12 @@ Authorization: Bearer {{studentToken}}
 GET {{host}}/api/bookings/my
 Authorization: Bearer {{studentToken}}
 
-### Tất cả lượt đặt (Admin; sinh viên nhận 403)
+### Tất cả lượt đặt (Admin; sinh viên nhận 403), có phân trang
 GET {{host}}/api/bookings
+Authorization: Bearer {{adminToken}}
+
+### Lọc lượt đặt: đang chờ duyệt, phòng 1, trong ngày {{day}}
+GET {{host}}/api/bookings?status=Pending&roomId=1&date={{day}}&page=1&pageSize=10
 Authorization: Bearer {{adminToken}}
 
 ### Duyệt lượt đặt 1 (Admin, kiểm tra lại trùng lịch theo BR-08)

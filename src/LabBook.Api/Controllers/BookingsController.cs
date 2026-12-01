@@ -36,12 +36,12 @@ public class BookingsController(IBookingService bookingService) : ControllerBase
         return Ok(await bookingService.GetMyBookingsAsync(User.GetUserId()));
     }
 
-    // GET /api/bookings (Admin)
+    // GET /api/bookings?status=Pending&roomId=1&date=2026-12-03&page=1&pageSize=20 (Admin)
     [Authorize(Roles = AdminRole)]
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<BookingResponse>>> GetAll()
+    public async Task<ActionResult<PagedResponse<BookingResponse>>> GetAll([FromQuery] BookingQuery query)
     {
-        return Ok(await bookingService.GetAllAsync());
+        return Ok(await bookingService.GetAllAsync(query));
     }
 
     // PATCH /api/bookings/5/cancel (chủ lượt đặt hoặc Admin, service kiểm tra)

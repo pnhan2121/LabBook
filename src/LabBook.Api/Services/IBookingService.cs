@@ -11,7 +11,7 @@ public interface IBookingService
 {
     Task<BookingResponse> CreateAsync(int callerId, CreateBookingRequest request);
     Task<IReadOnlyList<BookingResponse>> GetMyBookingsAsync(int callerId);
-    Task<IReadOnlyList<BookingResponse>> GetAllAsync();
+    Task<PagedResponse<BookingResponse>> GetAllAsync(BookingQuery query);
     Task<BookingResponse> CancelAsync(int callerId, int bookingId);
     Task<BookingResponse> ApproveAsync(int bookingId);
     Task<BookingResponse> RejectAsync(int bookingId);
