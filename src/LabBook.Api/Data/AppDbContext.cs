@@ -10,6 +10,8 @@ namespace LabBook.Api.Data;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<Room> Rooms => Set<Room>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Booking> Bookings => Set<Booking>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -33,6 +35,54 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 new Room { Id = 4, Name = "Room 410", Building = "Gamma", Capacity = 60, Type = RoomType.Classroom, HasProjector = true },
                 new Room { Id = 5, Name = "Meeting 101", Building = "Delta", Capacity = 10, Type = RoomType.MeetingRoom, HasProjector = false }
             );
+        });
+
+        modelBuilder.Entity<User>(user =>
+        {
+            user.Property(u => u.FullName).HasMaxLength(100).IsRequired();
+            user.Property(u => u.Email).HasMaxLength(100).IsRequired();
+            user.Property(u => u.PasswordHash).IsRequired();
+            user.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
+            user.Property(u => u.CreatedAt).HasColumnType("timestamp with time zone");
+
+            user.HasIndex(u => u.Email).IsUnique();
+
+            // Người dùng mẫu để thử API ở M2 (gửi header X-User-Id).
+            // PasswordHash tạm để rỗng, M3 sẽ thay bằng mật khẩu mẫu đã băm BCrypt.
+            // CreatedAt phải là giá trị cố định: nếu dùng DateTime.UtcNow, mỗi lần tạo migration
+            // EF Core thấy dữ liệu seed "thay đổi" và sinh ra lệnh UPDATE thừa.
+            var seededAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+            user.HasData(
+                new User { Id = 1, FullName = "LabBook Admin", Email = "admin@labbook.dev", PasswordHash = "", Role = UserRole.Admin, CreatedAt = seededAt },
+                new User { Id = 2, FullName = "Nguyen Van An", Email = "an.nguyen@student.labbook.dev", PasswordHash = "", Role = UserRole.Student, CreatedAt = seededAt },
+                new User { Id = 3, FullName = "Tran Thi Binh", Email = "binh.tran@student.labbook.dev", PasswordHash = "", Role = UserRole.Student, CreatedAt = seededAt }
+            );
+        });
+
+        modelBuilder.Entity<Booking>(booking =>
+        {
+            // Giờ đặt phòng là giờ Việt Nam "trên đồng hồ", không gắn múi giờ (xem CampusClock)
+            booking.Property(b => b.StartTime).HasColumnType("timestamp without time zone");
+            booking.Property(b => b.EndTime).HasColumnType("timestamp without time zone");
+            booking.Property(b => b.CreatedAt).HasColumnType("timestamp with time zone");
+
+            booking.Property(b => b.Purpose).HasMaxLength(200).IsRequired();
+            booking.Property(b => b.Status).HasConversion<string>().HasMaxLength(20);
+
+            // Restrict: không cho xóa cứng phòng/user khi còn lượt đặt, tránh mất lịch sử.
+            // (Phòng vốn chỉ bị ẩn bằng IsActive nên bình thường không chạm tới trường hợp này.)
+            booking.HasOne(b => b.Room).WithMany(r => r.Bookings)
+                .HasForeignKey(b => b.RoomId).OnDelete(DeleteBehavior.Restrict);
+            booking.HasOne(b => b.User).WithMany(u => u.Bookings)
+                .HasForeignKey(b => b.UserId).OnDelete(DeleteBehavior.Restrict);
+
+            // Hai truy vấn chạy nhiều nhất: kiểm tra trùng lịch theo phòng (BR-01)
+            // và đếm lượt đặt sắp tới của một user (BR-04)
+            booking.HasIndex(b => new { b.RoomId, b.StartTime });
+            booking.HasIndex(b => new { b.UserId, b.StartTime });
+
+            // Lưới an toàn ở tầng DB cho BR-02: kể cả có ai ghi thẳng vào DB cũng không lưu được lượt đặt "ngược giờ"
+            booking.ToTable(t => t.HasCheckConstraint("CK_Bookings_EndAfterStart", "\"EndTime\" > \"StartTime\""));
         });
     }
 }
