@@ -47,15 +47,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
             user.HasIndex(u => u.Email).IsUnique();
 
-            // Người dùng mẫu để thử API ở M2 (gửi header X-User-Id).
-            // PasswordHash tạm để rỗng, M3 sẽ thay bằng mật khẩu mẫu đã băm BCrypt.
-            // CreatedAt phải là giá trị cố định: nếu dùng DateTime.UtcNow, mỗi lần tạo migration
-            // EF Core thấy dữ liệu seed "thay đổi" và sinh ra lệnh UPDATE thừa.
+            // Người dùng mẫu cho môi trường dev. Mật khẩu: admin là "Admin@123", hai sinh viên là "Student@123".
+            // Hash BCrypt được tạo sẵn một lần rồi ghi cố định: BCrypt sinh salt ngẫu nhiên, nếu gọi
+            // HashPassword ở đây thì mỗi lần tạo migration EF Core thấy seed "thay đổi" và sinh lệnh UPDATE thừa.
+            // CreatedAt cố định cũng vì lý do đó.
             var seededAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+            const string adminHash = "$2a$11$MDIFk6OaYdt.UGeR.H6lROvrwGm8s7aka1irsXwAnRFkMJN0KDD42";
+            const string studentHash = "$2a$11$oOGGlwIWD.84mnRDghRaS.FRVscGZVw2Y43yb7xiwW/emfWE637/.";
             user.HasData(
-                new User { Id = 1, FullName = "LabBook Admin", Email = "admin@labbook.dev", PasswordHash = "", Role = UserRole.Admin, CreatedAt = seededAt },
-                new User { Id = 2, FullName = "Nguyen Van An", Email = "an.nguyen@student.labbook.dev", PasswordHash = "", Role = UserRole.Student, CreatedAt = seededAt },
-                new User { Id = 3, FullName = "Tran Thi Binh", Email = "binh.tran@student.labbook.dev", PasswordHash = "", Role = UserRole.Student, CreatedAt = seededAt }
+                new User { Id = 1, FullName = "LabBook Admin", Email = "admin@labbook.dev", PasswordHash = adminHash, Role = UserRole.Admin, CreatedAt = seededAt },
+                new User { Id = 2, FullName = "Nguyen Van An", Email = "an.nguyen@student.labbook.dev", PasswordHash = studentHash, Role = UserRole.Student, CreatedAt = seededAt },
+                new User { Id = 3, FullName = "Tran Thi Binh", Email = "binh.tran@student.labbook.dev", PasswordHash = studentHash, Role = UserRole.Student, CreatedAt = seededAt }
             );
         });
 

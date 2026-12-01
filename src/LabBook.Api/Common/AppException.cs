@@ -16,8 +16,7 @@ public class BadRequestException(string title, string detail)
     : AppException(StatusCodes.Status400BadRequest, title, detail);
 
 /// <summary>
-/// 401: không xác định được người gọi. Ở M2 là header X-User-Id trỏ tới user không tồn tại;
-/// sang M3 phần này do middleware JWT đảm nhiệm.
+/// 401: không xác định được người gọi: sai email/mật khẩu, hoặc token hợp lệ nhưng user không còn tồn tại.
 /// </summary>
 public class UnauthorizedException(string title, string detail)
     : AppException(StatusCodes.Status401Unauthorized, title, detail);

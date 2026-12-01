@@ -1,14 +1,73 @@
 @host = http://localhost:5209
 
-### Lấy danh sách phòng
+# Tài khoản mẫu (seed):
+#   admin@labbook.dev              / Admin@123    (Admin)
+#   an.nguyen@student.labbook.dev  / Student@123  (Student)
+#   binh.tran@student.labbook.dev  / Student@123  (Student)
+#
+# Chạy 2 request đăng nhập bên dưới trước. Các request sau dùng lại token qua {{adminLogin.response.body.accessToken}}
+# (cú pháp request có tên, hỗ trợ trong Visual Studio 2022 17.12+, Rider và VS Code REST Client).
+
+# ===================== Xác thực =====================
+
+### Đăng nhập admin
+# @name adminLogin
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@labbook.dev",
+  "password": "Admin@123"
+}
+
+### Đăng nhập sinh viên
+# @name studentLogin
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "an.nguyen@student.labbook.dev",
+  "password": "Student@123"
+}
+
+@adminToken = {{adminLogin.response.body.accessToken}}
+@studentToken = {{studentLogin.response.body.accessToken}}
+
+### Sai mật khẩu (mong đợi 401)
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@labbook.dev",
+  "password": "wrong-password"
+}
+
+### Đăng ký tài khoản sinh viên mới (mong đợi 201, trả token luôn)
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Le Van Cuong",
+  "email": "cuong.le@student.labbook.dev",
+  "password": "Cuong@2026"
+}
+
+### Thông tin người đang đăng nhập
+GET {{host}}/api/auth/me
+Authorization: Bearer {{studentToken}}
+
+# ===================== Phòng =====================
+
+### Lấy danh sách phòng (public)
 GET {{host}}/api/rooms
 
-### Lấy phòng theo id
+### Lấy phòng theo id (public)
 GET {{host}}/api/rooms/1
 
-### Tạo phòng mới
+### Tạo phòng mới (Admin)
 POST {{host}}/api/rooms
 Content-Type: application/json
+Authorization: Bearer {{adminToken}}
 
 {
   "name": "Lab 501",
@@ -18,9 +77,23 @@ Content-Type: application/json
   "hasProjector": true
 }
 
+### Sinh viên tạo phòng (mong đợi 403)
+POST {{host}}/api/rooms
+Content-Type: application/json
+Authorization: Bearer {{studentToken}}
+
+{
+  "name": "Lab 502",
+  "building": "Alpha",
+  "capacity": 45,
+  "type": "Lab",
+  "hasProjector": true
+}
+
 ### Tạo phòng với dữ liệu sai (mong đợi 400)
 POST {{host}}/api/rooms
 Content-Type: application/json
+Authorization: Bearer {{adminToken}}
 
 {
   "name": "",
@@ -33,6 +106,7 @@ Content-Type: application/json
 ### Tạo phòng trùng tên (mong đợi 409 Conflict)
 POST {{host}}/api/rooms
 Content-Type: application/json
+Authorization: Bearer {{adminToken}}
 
 {
   "name": "lab 301",
@@ -42,9 +116,10 @@ Content-Type: application/json
   "hasProjector": true
 }
 
-### Sửa phòng
+### Sửa phòng (Admin)
 PUT {{host}}/api/rooms/1
 Content-Type: application/json
+Authorization: Bearer {{adminToken}}
 
 {
   "name": "Lab 301",
@@ -55,19 +130,18 @@ Content-Type: application/json
   "isActive": true
 }
 
-### Ẩn phòng (soft delete)
+### Ẩn phòng (soft delete, Admin)
 DELETE {{host}}/api/rooms/5
+Authorization: Bearer {{adminToken}}
 
-
-# ===================== Đặt phòng (M2) =====================
-# Tạm thời xác định người gọi bằng header X-User-Id (seed: 1 = admin, 2 và 3 = sinh viên).
+# ===================== Đặt phòng =====================
 # Đổi ngày bên dưới thành một ngày trong 14 ngày tới trước khi chạy.
 @day = 2026-12-03
 
-### Sinh viên 2 đặt Lab 301 (mong đợi 201, Pending)
+### Sinh viên đặt Lab 301 (mong đợi 201, Pending)
 POST {{host}}/api/bookings
 Content-Type: application/json
-X-User-Id: 2
+Authorization: Bearer {{studentToken}}
 
 {
   "roomId": 1,
@@ -76,10 +150,10 @@ X-User-Id: 2
   "purpose": "Hoc nhom mon CSDL"
 }
 
-### Sinh viên 3 đặt chồng giờ (mong đợi 409 Booking conflict)
+### Đặt chồng giờ (mong đợi 409 Booking conflict)
 POST {{host}}/api/bookings
 Content-Type: application/json
-X-User-Id: 3
+Authorization: Bearer {{adminToken}}
 
 {
   "roomId": 1,
@@ -91,7 +165,7 @@ X-User-Id: 3
 ### Ngoài khung 07:00-22:00 (mong đợi 400)
 POST {{host}}/api/bookings
 Content-Type: application/json
-X-User-Id: 3
+Authorization: Bearer {{studentToken}}
 
 {
   "roomId": 2,
@@ -102,12 +176,20 @@ X-User-Id: 3
 
 ### Lượt đặt của tôi
 GET {{host}}/api/bookings/my
-X-User-Id: 2
+Authorization: Bearer {{studentToken}}
 
-### Tất cả lượt đặt (chỉ admin, sinh viên nhận 403)
+### Tất cả lượt đặt (Admin; sinh viên nhận 403)
 GET {{host}}/api/bookings
-X-User-Id: 1
+Authorization: Bearer {{adminToken}}
 
-### Hủy lượt đặt 1 (chủ lượt hoặc admin, trước giờ bắt đầu)
+### Duyệt lượt đặt 1 (Admin, kiểm tra lại trùng lịch theo BR-08)
+PATCH {{host}}/api/bookings/1/approve
+Authorization: Bearer {{adminToken}}
+
+### Từ chối lượt đặt 1 (Admin, chỉ lượt đang Pending)
+PATCH {{host}}/api/bookings/1/reject
+Authorization: Bearer {{adminToken}}
+
+### Hủy lượt đặt 1 (chủ lượt hoặc Admin, trước giờ bắt đầu)
 PATCH {{host}}/api/bookings/1/cancel
-X-User-Id: 2
+Authorization: Bearer {{studentToken}}

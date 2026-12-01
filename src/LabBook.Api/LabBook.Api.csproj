@@ -8,6 +8,10 @@
 
   <ItemGroup>
     <!-- Sinh tài liệu OpenAPI (JSON mô tả API) -->
+    <!-- Băm mật khẩu BCrypt -->
+    <PackageReference Include="BCrypt.Net-Next" Version="4.*" />
+    <!-- Xác thực bằng JWT Bearer token -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.*" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.*" />
     <!-- Giao diện Swagger UI để gọi thử API trên trình duyệt -->
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="9.*" />

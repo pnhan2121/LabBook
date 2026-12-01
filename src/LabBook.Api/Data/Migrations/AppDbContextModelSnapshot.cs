@@ -203,7 +203,7 @@ namespace LabBook.Api.Data.Migrations
                             CreatedAt = new DateTime(2026, 12, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             Email = "admin@labbook.dev",
                             FullName = "LabBook Admin",
-                            PasswordHash = "",
+                            PasswordHash = "$2a$11$MDIFk6OaYdt.UGeR.H6lROvrwGm8s7aka1irsXwAnRFkMJN0KDD42",
                             Role = "Admin"
                         },
                         new
@@ -212,7 +212,7 @@ namespace LabBook.Api.Data.Migrations
                             CreatedAt = new DateTime(2026, 12, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             Email = "an.nguyen@student.labbook.dev",
                             FullName = "Nguyen Van An",
-                            PasswordHash = "",
+                            PasswordHash = "$2a$11$oOGGlwIWD.84mnRDghRaS.FRVscGZVw2Y43yb7xiwW/emfWE637/.",
                             Role = "Student"
                         },
                         new
@@ -221,7 +221,7 @@ namespace LabBook.Api.Data.Migrations
                             CreatedAt = new DateTime(2026, 12, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             Email = "binh.tran@student.labbook.dev",
                             FullName = "Tran Thi Binh",
-                            PasswordHash = "",
+                            PasswordHash = "$2a$11$oOGGlwIWD.84mnRDghRaS.FRVscGZVw2Y43yb7xiwW/emfWE637/.",
                             Role = "Student"
                         });
                 });
