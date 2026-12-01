@@ -57,3 +57,57 @@ Content-Type: application/json
 
 ### Ẩn phòng (soft delete)
 DELETE {{host}}/api/rooms/5
+
+
+# ===================== Đặt phòng (M2) =====================
+# Tạm thời xác định người gọi bằng header X-User-Id (seed: 1 = admin, 2 và 3 = sinh viên).
+# Đổi ngày bên dưới thành một ngày trong 14 ngày tới trước khi chạy.
+@day = 2026-12-03
+
+### Sinh viên 2 đặt Lab 301 (mong đợi 201, Pending)
+POST {{host}}/api/bookings
+Content-Type: application/json
+X-User-Id: 2
+
+{
+  "roomId": 1,
+  "startTime": "{{day}}T09:00:00",
+  "endTime": "{{day}}T11:00:00",
+  "purpose": "Hoc nhom mon CSDL"
+}
+
+### Sinh viên 3 đặt chồng giờ (mong đợi 409 Booking conflict)
+POST {{host}}/api/bookings
+Content-Type: application/json
+X-User-Id: 3
+
+{
+  "roomId": 1,
+  "startTime": "{{day}}T10:00:00",
+  "endTime": "{{day}}T12:00:00",
+  "purpose": "On thi"
+}
+
+### Ngoài khung 07:00-22:00 (mong đợi 400)
+POST {{host}}/api/bookings
+Content-Type: application/json
+X-User-Id: 3
+
+{
+  "roomId": 2,
+  "startTime": "{{day}}T21:00:00",
+  "endTime": "{{day}}T22:30:00",
+  "purpose": "On thi"
+}
+
+### Lượt đặt của tôi
+GET {{host}}/api/bookings/my
+X-User-Id: 2
+
+### Tất cả lượt đặt (chỉ admin, sinh viên nhận 403)
+GET {{host}}/api/bookings
+X-User-Id: 1
+
+### Hủy lượt đặt 1 (chủ lượt hoặc admin, trước giờ bắt đầu)
+PATCH {{host}}/api/bookings/1/cancel
+X-User-Id: 2
