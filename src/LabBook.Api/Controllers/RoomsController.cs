@@ -1,5 +1,7 @@
 using LabBook.Api.Dtos;
+using LabBook.Api.Entities;
 using LabBook.Api.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace LabBook.Api.Controllers;
@@ -8,6 +10,7 @@ namespace LabBook.Api.Controllers;
 /// Controller = "lễ tân": nhận HTTP request, gọi service, trả HTTP response.
 /// KHÔNG chứa logic nghiệp vụ, KHÔNG gọi thẳng DbContext.
 /// [ApiController] tự động trả 400 nếu dữ liệu gửi lên không qua validate.
+/// Xem phòng: public. Thêm/sửa/ẩn phòng: chỉ Admin.
 /// </summary>
 [ApiController]
 [Route("api/rooms")]
@@ -28,7 +31,8 @@ public class RoomsController(IRoomService roomService) : ControllerBase
         return room is null ? NotFound() : Ok(room);
     }
 
-    // POST /api/rooms
+    // POST /api/rooms (Admin)
+    [Authorize(Roles = nameof(UserRole.Admin))]
     [HttpPost]
     public async Task<ActionResult<RoomResponse>> Create(CreateRoomRequest request)
     {
@@ -38,7 +42,8 @@ public class RoomsController(IRoomService roomService) : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = room.Id }, room);
     }
 
-    // PUT /api/rooms/5
+    // PUT /api/rooms/5 (Admin)
+    [Authorize(Roles = nameof(UserRole.Admin))]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<RoomResponse>> Update(int id, UpdateRoomRequest request)
     {
@@ -46,7 +51,8 @@ public class RoomsController(IRoomService roomService) : ControllerBase
         return room is null ? NotFound() : Ok(room);
     }
 
-    // DELETE /api/rooms/5  (soft delete)
+    // DELETE /api/rooms/5  (soft delete, Admin)
+    [Authorize(Roles = nameof(UserRole.Admin))]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {

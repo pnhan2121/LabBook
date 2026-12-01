@@ -40,7 +40,7 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
             await EnsureUnderUpcomingLimitAsync(caller.Id, now);
         }
 
-        await EnsureNoOverlapAsync(room, start, end); // BR-01
+        await EnsureNoOverlapAsync(room, start, end, BookingRules.ActiveStatuses); // BR-01
 
         var booking = new Booking
         {
@@ -76,14 +76,9 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
             .ToListAsync();
     }
 
-    public async Task<IReadOnlyList<BookingResponse>> GetAllAsync(int callerId)
+    public async Task<IReadOnlyList<BookingResponse>> GetAllAsync()
     {
-        var caller = await GetCallerAsync(callerId);
-        if (caller.Role != UserRole.Admin)
-        {
-            throw new ForbiddenException("Forbidden", "Only admins can view all bookings.");
-        }
-
+        // Chỉ Admin gọi được, đã chặn bằng [Authorize(Roles = "Admin")] ở controller.
         // Lọc theo status/roomId/date và phân trang sẽ thêm ở M4
         return await db.Bookings
             .AsNoTracking()
@@ -98,11 +93,7 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
     {
         var caller = await GetCallerAsync(callerId);
 
-        var booking = await db.Bookings
-            .Include(b => b.Room)
-            .Include(b => b.User)
-            .FirstOrDefaultAsync(b => b.Id == bookingId)
-            ?? throw new NotFoundException("Booking not found", $"Booking with id {bookingId} does not exist.");
+        var booking = await LoadBookingAsync(bookingId);
 
         // BR-07: chỉ chủ lượt đặt hoặc Admin
         if (booking.UserId != caller.Id && caller.Role != UserRole.Admin)
@@ -129,10 +120,65 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
         return booking.ToResponse();
     }
 
+    public async Task<BookingResponse> ApproveAsync(int bookingId)
+    {
+        var booking = await LoadBookingAsync(bookingId);
+        EnsurePending(booking, "approved");
+
+        // Duyệt một lượt đã qua giờ bắt đầu thì vô nghĩa, phòng đã không được dùng đúng lịch
+        if (clock.Now >= booking.StartTime)
+        {
+            throw new BadRequestException("Booking has already started",
+                "A booking can only be approved before its start time.");
+        }
+
+        // BR-08: kiểm tra lại BR-01 lúc duyệt. Khi tạo, BR-01 đã chặn trùng, nhưng hai request
+        // tạo đồng thời có thể cùng lọt (race condition), nên trước khi duyệt phải chắc chắn
+        // chưa có lượt nào khác ĐÃ ĐƯỢC DUYỆT chồng giờ.
+        // Chỉ so với Approved (không so với Pending): nếu so cả Pending, hai lượt Pending trùng nhau
+        // sẽ chặn lẫn nhau và không lượt nào duyệt được.
+        await EnsureNoOverlapAsync(booking.Room, booking.StartTime, booking.EndTime,
+            [BookingStatus.Approved], excludeBookingId: booking.Id);
+
+        booking.Status = BookingStatus.Approved;
+        await db.SaveChangesAsync();
+        return booking.ToResponse();
+    }
+
+    public async Task<BookingResponse> RejectAsync(int bookingId)
+    {
+        var booking = await LoadBookingAsync(bookingId);
+        EnsurePending(booking, "rejected");
+
+        booking.Status = BookingStatus.Rejected;
+        await db.SaveChangesAsync();
+        return booking.ToResponse();
+    }
+
     // ===================== Các quy tắc nghiệp vụ =====================
 
+    private async Task<Booking> LoadBookingAsync(int bookingId)
+    {
+        return await db.Bookings
+            .Include(b => b.Room)
+            .Include(b => b.User)
+            .FirstOrDefaultAsync(b => b.Id == bookingId)
+            ?? throw new NotFoundException("Booking not found", $"Booking with id {bookingId} does not exist.");
+    }
+
+    /// <summary>BR-06: chỉ lượt đang Pending mới được chuyển sang Approved/Rejected.</summary>
+    private static void EnsurePending(Booking booking, string action)
+    {
+        if (booking.Status != BookingStatus.Pending)
+        {
+            throw new ConflictException($"Booking cannot be {action}",
+                $"Only pending bookings can be {action}. Current status: {booking.Status}.");
+        }
+    }
+
     /// <summary>
-    /// Tạm thời ở M2: xác định người gọi bằng id trong header. Id không tồn tại -> 401.
+    /// Người gọi lấy từ token. Token còn hạn nhưng user đã bị xóa khỏi DB -> 401.
+    /// Vai trò đọc lại từ DB (không tin claim trong token) vì BR-04 và BR-07 phụ thuộc vai trò hiện tại.
     /// </summary>
     private async Task<User> GetCallerAsync(int callerId)
     {
@@ -212,13 +258,18 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
     ///
     /// Lưu ý: kiểm tra rồi mới INSERT nên vẫn có race condition khi hai request đến cùng lúc.
     /// Cách xử lý triệt để (exclusion constraint btree_gist) được ghi lại cho milestone sau.
+    ///
+    /// statuses: các trạng thái được coi là "đang giữ chỗ" khi so trùng (tạo mới: Pending + Approved,
+    /// duyệt: chỉ Approved). excludeBookingId: bỏ qua chính lượt đang được duyệt.
     /// </summary>
-    private async Task EnsureNoOverlapAsync(Room room, DateTime start, DateTime end)
+    private async Task EnsureNoOverlapAsync(Room room, DateTime start, DateTime end,
+        BookingStatus[] statuses, int? excludeBookingId = null)
     {
         var clash = await db.Bookings
             .AsNoTracking()
             .Where(b => b.RoomId == room.Id
-                        && BookingRules.ActiveStatuses.Contains(b.Status)
+                        && statuses.Contains(b.Status)
+                        && (excludeBookingId == null || b.Id != excludeBookingId)
                         && start < b.EndTime
                         && end > b.StartTime)
             .OrderBy(b => b.StartTime)
