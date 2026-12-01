@@ -13,10 +13,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 // ============ 1. ĐĂNG KÝ SERVICE (Dependency Injection container) ============
 
-// Controllers + trả enum dạng chữ trong JSON ("Lab" thay vì 0)
+// Controllers + enum dạng chữ trong JSON ("Lab" thay vì 0).
+// allowIntegerValues: false -> client gửi "type": 0 hay 99 sẽ nhận 400, buộc dùng đúng tên enum;
+// nếu cho phép số, 99 sẽ lọt vào thành một giá trị enum không tồn tại.
 builder.Services
     .AddControllers()
-    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 
 // Sinh tài liệu OpenAPI tại /openapi/v1.json, kèm khai báo Bearer để Swagger UI có nút "Authorize"
 builder.Services.AddOpenApi(o => o.AddDocumentTransformer<BearerSecuritySchemeTransformer>());

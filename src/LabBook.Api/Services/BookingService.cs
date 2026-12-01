@@ -70,23 +70,40 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
             .AsNoTracking()
             .Where(b => b.UserId == callerId)
             .OrderByDescending(b => b.StartTime)
-            .Select(b => new BookingResponse(
-                b.Id, b.RoomId, b.Room.Name, b.UserId, b.User.FullName,
-                b.StartTime, b.EndTime, b.Purpose, b.Status, b.CreatedAt))
+            .ThenByDescending(b => b.Id)
+            .Select(BookingMappings.Projection)
             .ToListAsync();
     }
 
-    public async Task<IReadOnlyList<BookingResponse>> GetAllAsync()
+    public async Task<PagedResponse<BookingResponse>> GetAllAsync(BookingQuery query)
     {
         // Chỉ Admin gọi được, đã chặn bằng [Authorize(Roles = "Admin")] ở controller.
-        // Lọc theo status/roomId/date và phân trang sẽ thêm ở M4
-        return await db.Bookings
-            .AsNoTracking()
+        // Nối điều kiện dần vào IQueryable, SQL chỉ chạy một lần ở cuối (xem RoomService.GetAllAsync)
+        var bookings = db.Bookings.AsNoTracking();
+
+        if (query.Status is { } status)
+        {
+            bookings = bookings.Where(b => b.Status == status);
+        }
+
+        if (query.RoomId is { } roomId)
+        {
+            bookings = bookings.Where(b => b.RoomId == roomId);
+        }
+
+        if (query.Date is { } date)
+        {
+            // Lọc theo khoảng [00:00 hôm đó, 00:00 hôm sau) để PostgreSQL dùng được index trên StartTime
+            var dayStart = date.ToDateTime(TimeOnly.MinValue);
+            var nextDayStart = dayStart.AddDays(1);
+            bookings = bookings.Where(b => b.StartTime >= dayStart && b.StartTime < nextDayStart);
+        }
+
+        return await bookings
             .OrderByDescending(b => b.StartTime)
-            .Select(b => new BookingResponse(
-                b.Id, b.RoomId, b.Room.Name, b.UserId, b.User.FullName,
-                b.StartTime, b.EndTime, b.Purpose, b.Status, b.CreatedAt))
-            .ToListAsync();
+            .ThenByDescending(b => b.Id)
+            .Select(BookingMappings.Projection)
+            .ToPagedResponseAsync(query);
     }
 
     public async Task<BookingResponse> CancelAsync(int callerId, int bookingId)

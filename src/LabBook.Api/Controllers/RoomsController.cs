@@ -9,26 +9,32 @@ namespace LabBook.Api.Controllers;
 /// <summary>
 /// Controller = "lễ tân": nhận HTTP request, gọi service, trả HTTP response.
 /// KHÔNG chứa logic nghiệp vụ, KHÔNG gọi thẳng DbContext.
-/// [ApiController] tự động trả 400 nếu dữ liệu gửi lên không qua validate.
+/// [ApiController] tự động trả 400 nếu dữ liệu gửi lên (kể cả query string) không qua validate.
 /// Xem phòng: public. Thêm/sửa/ẩn phòng: chỉ Admin.
 /// </summary>
 [ApiController]
 [Route("api/rooms")]
 public class RoomsController(IRoomService roomService) : ControllerBase
 {
-    // GET /api/rooms
+    // GET /api/rooms?type=Lab&minCapacity=30&building=Alpha&page=1&pageSize=20
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<RoomResponse>>> GetAll()
+    public async Task<ActionResult<PagedResponse<RoomResponse>>> GetAll([FromQuery] RoomQuery query)
     {
-        return Ok(await roomService.GetAllAsync());
+        return Ok(await roomService.GetAllAsync(query));
     }
 
     // GET /api/rooms/5
     [HttpGet("{id:int}")]
     public async Task<ActionResult<RoomResponse>> GetById(int id)
     {
-        var room = await roomService.GetByIdAsync(id);
-        return room is null ? NotFound() : Ok(room);
+        return Ok(await roomService.GetByIdAsync(id));
+    }
+
+    // GET /api/rooms/5/schedule?date=2026-12-03  (bỏ trống date = hôm nay)
+    [HttpGet("{id:int}/schedule")]
+    public async Task<ActionResult<RoomScheduleResponse>> GetSchedule(int id, [FromQuery] DateOnly? date)
+    {
+        return Ok(await roomService.GetScheduleAsync(id, date));
     }
 
     // POST /api/rooms (Admin)
@@ -47,8 +53,7 @@ public class RoomsController(IRoomService roomService) : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<ActionResult<RoomResponse>> Update(int id, UpdateRoomRequest request)
     {
-        var room = await roomService.UpdateAsync(id, request);
-        return room is null ? NotFound() : Ok(room);
+        return Ok(await roomService.UpdateAsync(id, request));
     }
 
     // DELETE /api/rooms/5  (soft delete, Admin)
@@ -56,7 +61,7 @@ public class RoomsController(IRoomService roomService) : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var deleted = await roomService.DeactivateAsync(id);
-        return deleted ? NoContent() : NotFound();
+        await roomService.DeactivateAsync(id);
+        return NoContent();
     }
 }

@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using LabBook.Api.Common;
+using System.Linq.Expressions;
 using LabBook.Api.Entities;
 
 namespace LabBook.Api.Dtos;
@@ -12,7 +14,21 @@ public record CreateBookingRequest(
     [Range(1, int.MaxValue)] int RoomId,
     [Required] DateTime? StartTime,
     [Required] DateTime? EndTime,
-    [Required, StringLength(200, MinimumLength = 3)] string Purpose);
+    [Required, TrimmedStringLength(200, MinimumLength = 3)] string Purpose);
+
+/// <summary>
+/// Bộ lọc cho GET /api/bookings (Admin): ?status=Pending&amp;roomId=1&amp;date=2026-12-03&amp;page=1.
+/// date lọc theo ngày bắt đầu của lượt đặt (giờ Việt Nam).
+/// </summary>
+public class BookingQuery : PageQuery
+{
+    public BookingStatus? Status { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public int? RoomId { get; init; }
+
+    public DateOnly? Date { get; init; }
+}
 
 /// <summary>
 /// Dữ liệu trả về. Kèm tên phòng và tên người đặt để client hiển thị luôn,
@@ -32,8 +48,17 @@ public record BookingResponse(
 
 public static class BookingMappings
 {
-    /// <summary>Cần Include Room và User trước khi gọi.</summary>
-    public static BookingResponse ToResponse(this Booking b) => new(
+    /// <summary>
+    /// Dạng Expression để EF Core dịch được sang SQL: chỉ SELECT đúng các cột cần,
+    /// JOIN sang Rooms/Users lấy tên, không phải Include cả entity.
+    /// Dùng chung cho mọi truy vấn danh sách để không lặp lại đoạn new BookingResponse(...).
+    /// </summary>
+    public static readonly Expression<Func<Booking, BookingResponse>> Projection = b => new BookingResponse(
         b.Id, b.RoomId, b.Room.Name, b.UserId, b.User.FullName,
         b.StartTime, b.EndTime, b.Purpose, b.Status, b.CreatedAt);
+
+    private static readonly Func<Booking, BookingResponse> CompiledProjection = Projection.Compile();
+
+    /// <summary>Dùng cho entity đã nằm trong bộ nhớ (cần Room và User đã được nạp).</summary>
+    public static BookingResponse ToResponse(this Booking b) => CompiledProjection(b);
 }

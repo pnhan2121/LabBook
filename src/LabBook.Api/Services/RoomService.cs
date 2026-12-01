@@ -10,24 +10,69 @@ namespace LabBook.Api.Services;
 /// Service = nơi chứa logic nghiệp vụ. Controller gọi vào đây, đây gọi xuống DbContext.
 /// DbContext được "tiêm" vào qua constructor (Dependency Injection), không tự new.
 /// </summary>
-public class RoomService(AppDbContext db) : IRoomService
+public class RoomService(AppDbContext db, CampusClock clock) : IRoomService
 {
-    public async Task<IReadOnlyList<RoomResponse>> GetAllAsync()
+    public async Task<PagedResponse<RoomResponse>> GetAllAsync(RoomQuery query)
     {
-        // Chỉ lấy phòng đang hoạt động, sắp xếp theo tên.
+        // IQueryable: mới chỉ "mô tả" câu truy vấn, chưa chạy. Mỗi Where nối thêm điều kiện vào
+        // mệnh đề WHERE; SQL chỉ thực sự được gửi đi trong ToPagedResponseAsync.
         // AsNoTracking: chỉ đọc, không cần EF Core theo dõi thay đổi -> nhanh hơn.
-        return await db.Rooms
-            .AsNoTracking()
-            .Where(r => r.IsActive)
+        var rooms = db.Rooms.AsNoTracking().Where(r => r.IsActive);
+
+        if (query.Type is { } type)
+        {
+            rooms = rooms.Where(r => r.Type == type);
+        }
+
+        if (query.MinCapacity is { } minCapacity)
+        {
+            rooms = rooms.Where(r => r.Capacity >= minCapacity);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Building))
+        {
+            // So khớp nguyên tên tòa nhà, không phân biệt hoa thường ("alpha" = "Alpha")
+            var building = query.Building.Trim().ToLower();
+            rooms = rooms.Where(r => r.Building.ToLower() == building);
+        }
+
+        return await rooms
             .OrderBy(r => r.Name)
-            .Select(r => r.ToResponse())
-            .ToListAsync();
+            .ThenBy(r => r.Id)
+            .Select(r => new RoomResponse(r.Id, r.Name, r.Building, r.Capacity, r.Type, r.HasProjector, r.IsActive))
+            .ToPagedResponseAsync(query);
     }
 
-    public async Task<RoomResponse?> GetByIdAsync(int id)
+    public async Task<RoomResponse> GetByIdAsync(int id)
     {
-        var room = await db.Rooms.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
-        return room?.ToResponse();
+        var room = await db.Rooms.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id) ?? throw RoomNotFound(id);
+        return room.ToResponse();
+    }
+
+    public async Task<RoomScheduleResponse> GetScheduleAsync(int id, DateOnly? date)
+    {
+        var room = await db.Rooms.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id) ?? throw RoomNotFound(id);
+
+        // Không truyền ?date= thì lấy hôm nay theo giờ Việt Nam (không phải theo giờ của server)
+        var day = date ?? DateOnly.FromDateTime(clock.Now);
+        var dayStart = day.ToDateTime(TimeOnly.MinValue);
+        var nextDayStart = dayStart.AddDays(1);
+
+        // Lấy cả Pending lẫn Approved: lượt Pending cũng đang giữ chỗ (BR-01),
+        // sinh viên cần thấy để không chọn trúng khung đó rồi bị 409.
+        // Khoảng [dayStart, nextDayStart) thay vì so b.StartTime.Date == day: giữ được index (RoomId, StartTime).
+        var slots = await db.Bookings
+            .AsNoTracking()
+            .Where(b => b.RoomId == id
+                        && BookingRules.ActiveStatuses.Contains(b.Status)
+                        && b.StartTime >= dayStart
+                        && b.StartTime < nextDayStart)
+            .OrderBy(b => b.StartTime)
+            .Select(b => new BookedSlotResponse(b.StartTime, b.EndTime, b.Status))
+            .ToListAsync();
+
+        return new RoomScheduleResponse(
+            room.Id, room.Name, day, BookingRules.OpeningTime, BookingRules.ClosingTime, slots);
     }
 
     public async Task<RoomResponse> CreateAsync(CreateRoomRequest request)
@@ -51,10 +96,9 @@ public class RoomService(AppDbContext db) : IRoomService
         return room.ToResponse();
     }
 
-    public async Task<RoomResponse?> UpdateAsync(int id, UpdateRoomRequest request)
+    public async Task<RoomResponse> UpdateAsync(int id, UpdateRoomRequest request)
     {
-        var room = await db.Rooms.FindAsync(id);
-        if (room is null) return null;
+        var room = await db.Rooms.FindAsync(id) ?? throw RoomNotFound(id);
 
         var name = request.Name.Trim();
         await EnsureNameIsUniqueAsync(name, excludeId: id); // bỏ qua chính phòng đang sửa
@@ -71,19 +115,21 @@ public class RoomService(AppDbContext db) : IRoomService
         return room.ToResponse();
     }
 
-    public async Task<bool> DeactivateAsync(int id)
+    public async Task DeactivateAsync(int id)
     {
-        var room = await db.Rooms.FindAsync(id);
-        if (room is null) return false;
+        var room = await db.Rooms.FindAsync(id) ?? throw RoomNotFound(id);
 
         room.IsActive = false; // soft delete
         await db.SaveChangesAsync();
-        return true;
     }
+
+    private static NotFoundException RoomNotFound(int id) =>
+        new("Room not found", $"Room with id {id} does not exist.");
 
     /// <summary>
     /// Quy tắc nghiệp vụ: tên phòng không được trùng (không phân biệt hoa thường).
-    /// Kiểm tra TRƯỚC khi ghi để trả lỗi 409 rõ ràng, thay vì để database ném lỗi -> 500.
+    /// Kiểm tra TRƯỚC khi ghi để trả lỗi 409 rõ ràng. Nếu hai request cùng lúc vẫn lọt qua đây,
+    /// index unique ở DB sẽ chặn và GlobalExceptionHandler đổi lỗi đó thành 409.
     /// </summary>
     private async Task EnsureNameIsUniqueAsync(string name, int? excludeId = null)
     {
