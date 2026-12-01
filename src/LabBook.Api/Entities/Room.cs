@@ -15,4 +15,6 @@ public class Room
 
     /// <summary>Soft delete: phòng bị "xóa" chỉ chuyển IsActive = false, dữ liệu vẫn còn.</summary>
     public bool IsActive { get; set; } = true;
+
+    public ICollection<Booking> Bookings { get; set; } = [];
 }
