@@ -1,0 +1,59 @@
+@host = http://localhost:5209
+
+### Lấy danh sách phòng
+GET {{host}}/api/rooms
+
+### Lấy phòng theo id
+GET {{host}}/api/rooms/1
+
+### Tạo phòng mới
+POST {{host}}/api/rooms
+Content-Type: application/json
+
+{
+  "name": "Lab 501",
+  "building": "Alpha",
+  "capacity": 45,
+  "type": "Lab",
+  "hasProjector": true
+}
+
+### Tạo phòng với dữ liệu sai (mong đợi 400)
+POST {{host}}/api/rooms
+Content-Type: application/json
+
+{
+  "name": "",
+  "building": "Alpha",
+  "capacity": 999,
+  "type": "Lab",
+  "hasProjector": true
+}
+
+### Tạo phòng trùng tên (mong đợi 409 Conflict)
+POST {{host}}/api/rooms
+Content-Type: application/json
+
+{
+  "name": "lab 301",
+  "building": "Alpha",
+  "capacity": 40,
+  "type": "Lab",
+  "hasProjector": true
+}
+
+### Sửa phòng
+PUT {{host}}/api/rooms/1
+Content-Type: application/json
+
+{
+  "name": "Lab 301",
+  "building": "Alpha",
+  "capacity": 42,
+  "type": "Lab",
+  "hasProjector": true,
+  "isActive": true
+}
+
+### Ẩn phòng (soft delete)
+DELETE {{host}}/api/rooms/5

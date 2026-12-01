@@ -1,0 +1,38 @@
+# Môi trường dev: PostgreSQL + pgAdmin
+# Chạy:   docker compose up -d
+# Dừng:   docker compose down        (giữ dữ liệu)
+# Xóa sạch: docker compose down -v   (xóa luôn dữ liệu)
+# Mật khẩu ở đây CHỈ dùng cho máy dev, không dùng cho production.
+
+services:
+  db:
+    image: postgres:17
+    container_name: labbook-db
+    environment:
+      POSTGRES_DB: labbook
+      POSTGRES_USER: labbook
+      POSTGRES_PASSWORD: labbook_dev
+    ports:
+      - "5433:5432"   # máy bạn đã có Postgres khác dùng 5432 -> dùng cổng 5433 bên ngoài
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labbook -d labbook"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: labbook-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@labbook.dev
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
