@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- xUnit v3: project test là một chương trình chạy được (dotnet run cũng chạy được test) -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- xUnit1051 nhắc truyền CancellationToken vào từng lệnh async. Test ở đây chạy rất ngắn,
+         thêm tham số đó vào mọi lệnh đọc DB chỉ làm test khó đọc hơn -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.*" />
+    <PackageReference Include="xunit.v3" Version="3.*" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.*" />
+    <!-- Cú pháp assert dễ đọc: result.Status.Should().Be(...). Bản fork mã nguồn mở của FluentAssertions -->
+    <PackageReference Include="AwesomeAssertions" Version="9.*" />
+    <!-- Đồng hồ giả: "đứng" ở một thời điểm cố định để test các quy tắc về giờ -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.*" />
+    <!-- Bật một container PostgreSQL thật trong lúc chạy test -->
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.*" />
+    <!-- Chạy cả API trong bộ nhớ để gửi HTTP request thật (integration test) -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LabBook.Api\LabBook.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="AwesomeAssertions" />
+  </ItemGroup>
+
+</Project>
