@@ -42,6 +42,16 @@ public class GlobalExceptionHandler(
                     Detail = "A record with the same unique value already exists."
                 },
 
+            // Lưới an toàn: BookingService đã tự đổi lỗi exclusion constraint (trùng lịch) thành 409 kèm thông báo
+            // cụ thể. Nhánh này chỉ bắt trường hợp code mới nào đó ghi Booking mà quên xử lý, để không thành 500.
+            DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation } } =>
+                new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Booking conflict",
+                    Detail = "The room is already booked for an overlapping time."
+                },
+
             _ => null
         };
 
@@ -54,7 +64,7 @@ public class GlobalExceptionHandler(
 
         if (exception is DbUpdateException)
         {
-            logger.LogWarning(exception, "Unique constraint violation converted to 409");
+            logger.LogWarning(exception, "Database constraint violation converted to 409");
         }
 
         httpContext.Response.StatusCode = problem.Status!.Value;

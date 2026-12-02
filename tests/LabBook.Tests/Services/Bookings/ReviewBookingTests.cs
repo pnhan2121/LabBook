@@ -80,8 +80,9 @@ public class ReviewBookingTests(PostgresFixture postgres) : DatabaseTestBase(pos
     [Fact]
     public async Task BR08_cannot_approve_when_an_overlapping_booking_is_already_approved()
     {
-        // Hai lượt Pending chồng giờ: tình huống chỉ xảy ra khi hai request tạo cùng lúc lọt qua BR-01
-        // (race condition), nên phải ghi thẳng vào DB để dựng lại
+        // Hai lượt Pending chồng giờ: exclusion constraint không cho tồn tại, nên gỡ constraint trên database
+        // riêng của test này để kiểm tra lớp bảo vệ thứ hai trong ApproveAsync
+        await DropOverlapConstraintAsync();
         var first = await SeedBookingAsync(Seed.AnId, Seed.Lab301, TestTime.Tomorrow(9), TestTime.Tomorrow(11));
         var second = await SeedBookingAsync(Seed.BinhId, Seed.Lab301, TestTime.Tomorrow(10), TestTime.Tomorrow(12));
 
@@ -101,6 +102,7 @@ public class ReviewBookingTests(PostgresFixture postgres) : DatabaseTestBase(pos
     {
         // Chỉ so với lượt ĐÃ DUYỆT: nếu so cả Pending thì hai lượt Pending trùng nhau sẽ chặn lẫn nhau,
         // không lượt nào duyệt được
+        await DropOverlapConstraintAsync();
         var first = await SeedBookingAsync(Seed.AnId, Seed.Lab301, TestTime.Tomorrow(9), TestTime.Tomorrow(11));
         await SeedBookingAsync(Seed.BinhId, Seed.Lab301, TestTime.Tomorrow(10), TestTime.Tomorrow(12));
 
