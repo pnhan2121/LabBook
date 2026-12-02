@@ -4,7 +4,7 @@ Hệ thống đặt phòng học và phòng lab dành cho sinh viên.
 
 Sinh viên xem danh sách phòng, xem lịch trống và đặt phòng theo khung giờ. Quản trị viên quản lý phòng và duyệt các yêu cầu đặt phòng. Hệ thống tự động chặn việc đặt trùng lịch.
 
-Dự án đang được phát triển. Hiện tại đã hoàn thành **Milestone 1: quản lý phòng**.
+Dự án đang được phát triển. Phần backend API đã hoàn thành (Milestone 1 đến 5), kèm bộ kiểm thử tự động. Giao diện web sẽ làm ở Milestone 6.
 
 ---
 
@@ -25,15 +25,18 @@ Dự án đang được phát triển. Hiện tại đã hoàn thành **Mileston
 
 - Thêm, sửa, xem danh sách và xem chi tiết phòng
 - Ẩn phòng (xóa mềm): phòng bị ẩn không hiện trong danh sách nhưng dữ liệu vẫn được giữ lại
-- Kiểm tra dữ liệu đầu vào: tên phòng không được để trống, sức chứa từ 1 đến 200
-- Không cho phép hai phòng trùng tên (không phân biệt chữ hoa, chữ thường)
+- Lọc phòng theo loại, sức chứa, tòa nhà; phân trang mọi danh sách
+- Xem lịch đã đặt của một phòng theo ngày
+- Đặt phòng theo khung giờ, tự động chặn trùng lịch và kiểm tra các quy tắc nghiệp vụ (giờ mở cửa, thời lượng, giới hạn số lượt đặt)
+- Hủy lượt đặt; quản trị viên duyệt hoặc từ chối lượt đặt
+- Đăng ký, đăng nhập bằng JWT, mật khẩu băm bằng BCrypt, phân quyền sinh viên / quản trị viên
 - Trả lỗi theo một định dạng thống nhất (ProblemDetails)
+- Kiểm thử tự động cho toàn bộ quy tắc nghiệp vụ, chạy trên PostgreSQL thật
 
 **Đang phát triển**
 
-- Đặt phòng theo khung giờ và tự động chặn trùng lịch
-- Đăng ký, đăng nhập và phân quyền sinh viên / quản trị viên
 - Giao diện web
+- Docker hóa toàn bộ, CI/CD và triển khai
 
 ---
 
@@ -46,6 +49,8 @@ Dự án đang được phát triển. Hiện tại đã hoàn thành **Mileston
 | Cơ sở dữ liệu | PostgreSQL 17 (chạy bằng Docker) |
 | Quản lý cơ sở dữ liệu | pgAdmin |
 | Tài liệu API | OpenAPI, Swagger UI |
+| Xác thực | JWT Bearer, BCrypt |
+| Kiểm thử | xUnit v3, AwesomeAssertions, Testcontainers, WebApplicationFactory |
 
 ---
 
@@ -105,6 +110,24 @@ docker compose down
 # Dừng và xóa toàn bộ dữ liệu
 docker compose down -v
 ```
+
+### Chạy kiểm thử
+
+Cần bật Docker Desktop trước (không cần chạy `docker compose`). Tại thư mục gốc:
+
+```bash
+dotnet test
+```
+
+Bộ test tự bật một container PostgreSQL 17 riêng, chạy migration một lần vào database mẫu, rồi cho mỗi test một bản sao của database đó. Vì vậy các test không ảnh hưởng nhau, chạy song song được, và không đụng tới dữ liệu đang dùng ở cổng 5433. Toàn bộ mất khoảng 10 giây.
+
+| Thư mục | Loại test | Kiểm tra gì |
+|---|---|---|
+| `tests/LabBook.Tests/Unit` | Unit test thuần | Quy đổi giờ Việt Nam, attribute validation. Không cần database |
+| `tests/LabBook.Tests/Services` | Test tầng Service | Từng quy tắc BR-01 đến BR-08, CRUD phòng, đăng ký/đăng nhập, lọc và phân trang. Gọi thẳng service trên PostgreSQL thật |
+| `tests/LabBook.Tests/Integration` | Integration test | Gửi HTTP request thật qua toàn bộ API: mã trạng thái, định dạng lỗi ProblemDetails, JWT, phân quyền |
+
+Thời gian trong test được cố định ở 08:00 thứ Hai 07/12/2026 (giờ Việt Nam) bằng `FakeTimeProvider`, nên kết quả không phụ thuộc vào thời điểm chạy.
 
 ---
 
@@ -181,6 +204,12 @@ LabBook/
 │       ├── Entities/           Các lớp ánh xạ với bảng trong cơ sở dữ liệu
 │       ├── Services/           Xử lý nghiệp vụ
 │       └── Program.cs          Cấu hình và khởi động ứng dụng
+├── tests/
+│   └── LabBook.Tests/
+│       ├── Infrastructure/     Container PostgreSQL, đồng hồ giả, dữ liệu mẫu cho test
+│       ├── Unit/               Unit test thuần
+│       ├── Services/           Test quy tắc nghiệp vụ ở tầng Service
+│       └── Integration/        Test qua HTTP
 ├── docker-compose.yml          Cấu hình PostgreSQL và pgAdmin
 ├── run.ps1                     Script chạy nhanh trên Windows
 └── LabBook.slnx
@@ -203,10 +232,10 @@ Client  ->  Controller  ->  Service  ->  DbContext (EF Core)  ->  PostgreSQL
 | Giai đoạn | Nội dung | Trạng thái |
 |---|---|---|
 | M1 | Khởi tạo dự án, quản lý phòng | Hoàn thành |
-| M2 | Đặt phòng, chặn trùng lịch và các quy tắc nghiệp vụ | Đang làm |
-| M3 | Đăng ký, đăng nhập (JWT), phân quyền | Chưa bắt đầu |
-| M4 | Lọc, phân trang, hoàn thiện xử lý lỗi | Chưa bắt đầu |
-| M5 | Kiểm thử tự động | Chưa bắt đầu |
+| M2 | Đặt phòng, chặn trùng lịch và các quy tắc nghiệp vụ | Hoàn thành |
+| M3 | Đăng ký, đăng nhập (JWT), phân quyền | Hoàn thành |
+| M4 | Lọc, phân trang, hoàn thiện xử lý lỗi | Hoàn thành |
+| M5 | Kiểm thử tự động | Hoàn thành |
 | M6 | Giao diện web (React, TypeScript) | Chưa bắt đầu |
 | M7 | Docker hóa toàn bộ, CI/CD, triển khai | Chưa bắt đầu |
 
