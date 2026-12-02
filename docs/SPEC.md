@@ -109,7 +109,7 @@ Lỗi trả về dạng ProblemDetails:
 - **Backend:** .NET 10, ASP.NET Core Web API (Controllers), EF Core
 - **Database:** PostgreSQL chạy bằng Docker (docker-compose), provider `Npgsql.EntityFrameworkCore.PostgreSQL`
 - **Auth:** JWT Bearer, mật khẩu băm bằng BCrypt
-- **Test:** xUnit, FluentAssertions
+- **Test:** xUnit v3, AwesomeAssertions (bản fork mã nguồn mở của FluentAssertions), Testcontainers (PostgreSQL thật), WebApplicationFactory
 - **Frontend (giai đoạn sau):** React + TypeScript + Vite + TanStack Query + Tailwind
 - **DevOps (giai đoạn sau):** Docker, docker-compose, GitHub Actions
 

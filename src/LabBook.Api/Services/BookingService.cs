@@ -3,6 +3,7 @@ using LabBook.Api.Data;
 using LabBook.Api.Dtos;
 using LabBook.Api.Entities;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace LabBook.Api.Services;
 
@@ -34,9 +35,17 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
             throw new BadRequestException("Room is not available", $"{room.Name} is currently not open for booking.");
         }
 
+        // BR-01 và BR-04 đều theo kiểu "đọc DB để kiểm tra, rồi mới INSERT". Nếu nhiều request chạy song song,
+        // tất cả có thể cùng đọc lúc chưa ai INSERT và cùng qua kiểm tra (race condition).
+        // Cách xử lý: mở transaction và lấy khóa theo phòng (và theo sinh viên) TRƯỚC khi kiểm tra, để các request
+        // cùng phòng/cùng sinh viên phải xếp hàng: request sau chỉ đọc sau khi request trước đã commit xong.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await LockAsync(LockScope.Room, room.Id);
+
         // BR-04: Admin không bị giới hạn vì có thể đặt hộ cho sự kiện chung
         if (caller.Role == UserRole.Student)
         {
+            await LockAsync(LockScope.User, caller.Id);
             await EnsureUnderUpcomingLimitAsync(caller.Id, now);
         }
 
@@ -54,7 +63,25 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
         };
 
         db.Bookings.Add(booking);
-        await db.SaveChangesAsync();
+        try
+        {
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync(); // commit xong mới nhả khóa cho request đang chờ
+        }
+        catch (DbUpdateException ex) when (IsOverlapViolation(ex))
+        {
+            // Nhờ khóa ở trên, nhánh này bình thường không xảy ra. Nó chỉ chạy khi lượt đặt chồng giờ được ghi
+            // bằng đường không lấy khóa (code sau này, thao tác tay trong DB); exclusion constraint chặn lại.
+            // Transaction đã hỏng sau lỗi nên rollback trước, rồi kiểm tra lại để trả đúng thông báo
+            // "đã có người đặt từ ... đến ..." như trường hợp trùng lịch thông thường.
+            await transaction.RollbackAsync();
+            db.Entry(booking).State = EntityState.Detached;
+            await EnsureNoOverlapAsync(room, start, end, BookingRules.ActiveStatuses);
+
+            // Hiếm: lượt thắng đã bị hủy ngay sau đó nên lần kiểm tra lại không còn thấy
+            throw new ConflictException("Booking conflict",
+                $"{room.Name} was just booked by someone else for an overlapping time. Please try again.");
+        }
 
         // Gán navigation để map ra DTO mà không phải truy vấn lại
         booking.Room = room;
@@ -149,9 +176,10 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
                 "A booking can only be approved before its start time.");
         }
 
-        // BR-08: kiểm tra lại BR-01 lúc duyệt. Khi tạo, BR-01 đã chặn trùng, nhưng hai request
-        // tạo đồng thời có thể cùng lọt (race condition), nên trước khi duyệt phải chắc chắn
-        // chưa có lượt nào khác ĐÃ ĐƯỢC DUYỆT chồng giờ.
+        // BR-08: kiểm tra lại BR-01 lúc duyệt, đảm bảo chưa có lượt nào khác ĐÃ ĐƯỢC DUYỆT chồng giờ.
+        // Từ khi có exclusion constraint (xem AppDbContext.BookingOverlapConstraint), DB không còn cho phép
+        // hai lượt Pending/Approved chồng giờ tồn tại cùng lúc, nên bước này là lớp bảo vệ thứ hai:
+        // vẫn đúng kể cả khi sau này constraint bị đổi hoặc dữ liệu được ghi bằng đường khác.
         // Chỉ so với Approved (không so với Pending): nếu so cả Pending, hai lượt Pending trùng nhau
         // sẽ chặn lẫn nhau và không lượt nào duyệt được.
         await EnsureNoOverlapAsync(booking.Room, booking.StartTime, booking.EndTime,
@@ -173,6 +201,36 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
     }
 
     // ===================== Các quy tắc nghiệp vụ =====================
+
+    /// <summary>Loại khóa, làm tham số thứ nhất của advisory lock để khóa phòng 5 và khóa user 5 không đụng nhau.</summary>
+    private enum LockScope
+    {
+        Room = 1,
+        User = 2
+    }
+
+    /// <summary>
+    /// Advisory lock của PostgreSQL: khóa "theo quy ước" trên một cặp số, không khóa dòng hay bảng nào.
+    /// Bản _xact tự nhả khi transaction commit/rollback, nên không thể quên mở khóa.
+    ///
+    /// Vì sao không chỉ dựa vào exclusion constraint: khi nhiều transaction cùng INSERT các dòng xung đột,
+    /// chúng chờ lẫn nhau và PostgreSQL báo deadlock (40P01) sau 1 giây, thành lỗi 500 thay vì 409.
+    /// Xếp hàng trước khi kiểm tra thì không có hai INSERT xung đột nào chạy song song.
+    ///
+    /// Luôn khóa phòng trước rồi mới khóa user, cùng một thứ tự ở mọi request, nên các khóa này không deadlock nhau.
+    /// </summary>
+    private async Task LockAsync(LockScope scope, int id)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({(int)scope}, {id})");
+    }
+
+    /// <summary>Lỗi do exclusion constraint chặn trùng lịch (SQLSTATE 23P01), không phải lỗi DB nào khác.</summary>
+    private static bool IsOverlapViolation(DbUpdateException ex) =>
+        ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.ExclusionViolation,
+            ConstraintName: AppDbContext.BookingOverlapConstraint
+        };
 
     private async Task<Booking> LoadBookingAsync(int bookingId)
     {
@@ -273,8 +331,8 @@ public class BookingService(AppDbContext db, CampusClock clock) : IBookingServic
     /// BR-01: hai khoảng [start, end) chồng nhau khi newStart &lt; existingEnd và newEnd &gt; existingStart.
     /// Dùng so sánh chặt nên 09:00-11:00 và 11:00-12:00 KHÔNG bị coi là trùng (đặt nối tiếp được).
     ///
-    /// Lưu ý: kiểm tra rồi mới INSERT nên vẫn có race condition khi hai request đến cùng lúc.
-    /// Cách xử lý triệt để (exclusion constraint btree_gist) được ghi lại cho milestone sau.
+    /// Kiểm tra rồi mới INSERT nên bản thân hàm này không an toàn khi chạy song song: CreateAsync gọi nó
+    /// sau khi đã lấy khóa theo phòng (LockAsync), và exclusion constraint trong DB là chốt chặn cuối.
     ///
     /// statuses: các trạng thái được coi là "đang giữ chỗ" khi so trùng (tạo mới: Pending + Approved,
     /// duyệt: chỉ Approved). excludeBookingId: bỏ qua chính lượt đang được duyệt.

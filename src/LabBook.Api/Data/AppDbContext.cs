@@ -13,8 +13,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<User> Users => Set<User>();
     public DbSet<Booking> Bookings => Set<Booking>();
 
+    /// <summary>
+    /// Exclusion constraint chặn trùng lịch (BR-01) ở tầng database. Tạo bằng SQL thô trong migration
+    /// AddBookingOverlapConstraint vì EF Core không có API cho loại constraint này.
+    /// BookingService dựa vào tên này để đổi lỗi vi phạm thành 409.
+    /// </summary>
+    public const string BookingOverlapConstraint = "EX_Bookings_NoOverlap";
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        // btree_gist cho phép index GiST so sánh "=" trên cột số (RoomId),
+        // cần cho exclusion constraint kết hợp RoomId với khoảng thời gian (xem BookingOverlapConstraint)
+        modelBuilder.HasPostgresExtension("btree_gist");
+
         // Fluent API: cấu hình chi tiết cho bảng Rooms
         modelBuilder.Entity<Room>(room =>
         {
